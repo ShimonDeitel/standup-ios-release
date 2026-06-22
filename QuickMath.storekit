@@ -9,7 +9,7 @@
       }
     ]
   },
-  "identifier": "LATTICE_STOREKIT_CONFIG",
+  "identifier": "STANDUP_STOREKIT_CONFIG",
   "nonRenewingSubscriptions": [],
   "products": [],
   "settings": {
@@ -18,9 +18,9 @@
   },
   "subscriptionGroups": [
     {
-      "id": "threes_pro_group",
+      "id": "standup_pro_group",
       "localizations": [],
-      "name": "Threes Pro",
+      "name": "Standup Pro",
       "subscriptions": [
         {
           "adHocOffers": [],
@@ -28,19 +28,19 @@
           "displayPrice": "0.99",
           "familyShareable": false,
           "groupNumber": 1,
-          "internalID": "threes_pro_monthly_id",
+          "internalID": "standup_pro_monthly_id",
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "History, rollover suggestions & daily reminders.",
-              "displayName": "Threes Pro",
+              "description": "Full history, weekly recaps, reminders",
+              "displayName": "Standup Pro",
               "locale": "en_US"
             }
           ],
-          "productID": "threes_pro_monthly",
+          "productID": "standup_pro_monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Threes Pro Monthly",
-          "subscriptionGroupID": "threes_pro_group",
+          "referenceName": "Standup Pro Monthly",
+          "subscriptionGroupID": "standup_pro_group",
           "type": "RecurringSubscription"
         }
       ]

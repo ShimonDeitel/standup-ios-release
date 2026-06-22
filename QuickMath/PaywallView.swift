@@ -4,10 +4,10 @@ struct PaywallView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
 
-    private let benefits: [(icon: String, text: String)] = [
-        ("calendar", "Browsable history of every past day's three and win-rate insights"),
-        ("arrow.uturn.forward", "Carry-forward unfinished items and rollover suggestions"),
-        ("bell.badge", "Morning prompt and evening review reminders")
+    private let benefits: [(icon: String, title: String, detail: String)] = [
+        ("clock.arrow.circlepath", "Full Standup History", "Search and browse every past check-in with blocker and momentum insights"),
+        ("chart.bar.doc.horizontal", "Weekly Recap", "Auto-summary of the week's progress and recurring blockers"),
+        ("bell.badge", "Custom Reminder", "Set your preferred prompt time and get a daily check-in notification")
     ]
 
     var body: some View {
@@ -15,87 +15,91 @@ struct PaywallView: View {
             ZStack {
                 QMBackground()
                 ScrollView {
-                    VStack(spacing: 28) {
-
-                        // Icon + title
-                        VStack(spacing: 12) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 56))
+                    VStack(spacing: 24) {
+                        // Header
+                        VStack(spacing: 8) {
+                            Image(systemName: "bubble.left.and.bubble.right")
+                                .font(.system(size: 52, weight: .light))
                                 .foregroundStyle(Color.qmAccent)
-
-                            Text("Threes Pro")
+                            Text("Standup Pro")
                                 .font(.title.weight(.bold))
-
                             Text("\(store.displayPrice) / month. Auto-renews until you cancel.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                         }
-                        .padding(.top)
+                        .padding(.top, 12)
 
                         // Benefits
-                        VStack(alignment: .leading, spacing: 16) {
-                            ForEach(benefits, id: \.icon) { benefit in
+                        VStack(spacing: 0) {
+                            ForEach(Array(benefits.enumerated()), id: \.offset) { i, benefit in
                                 HStack(alignment: .top, spacing: 14) {
                                     Image(systemName: benefit.icon)
-                                        .foregroundStyle(Color.qmAccent)
                                         .font(.title3)
+                                        .foregroundStyle(Color.qmAccent)
                                         .frame(width: 28)
-                                    Text(benefit.text)
-                                        .font(.body)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(benefit.title)
+                                            .font(.subheadline.weight(.semibold))
+                                        Text(benefit.detail)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.vertical, 14)
+                                if i < benefits.count - 1 {
+                                    Divider()
                                 }
                             }
                         }
                         .qmCard()
-                        .padding(.horizontal)
 
-                        // CTA
-                        VStack(spacing: 12) {
-                            Button {
-                                Task { await store.purchase() }
-                            } label: {
+                        // Unlock button
+                        Button {
+                            Task {
+                                Haptics.tap()
+                                await store.purchase()
+                            }
+                        } label: {
+                            Group {
                                 if store.purchaseInFlight {
                                     ProgressView()
-                                        .frame(maxWidth: .infinity)
+                                        .tint(.white)
                                 } else {
-                                    Text("Unlock Threes Pro")
-                                        .frame(maxWidth: .infinity)
+                                    Text("Unlock Standup Pro — \(store.displayPrice)/mo")
                                 }
                             }
-                            .prominentButton()
-                            .padding(.horizontal)
-                            .disabled(store.purchaseInFlight)
-
-                            Button("Restore Purchase") {
-                                Task { await store.restore() }
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(Color.qmAccent)
+                            .frame(maxWidth: .infinity)
                         }
+                        .prominentButton()
+                        .disabled(store.purchaseInFlight)
 
-                        // Legal disclosure
-                        VStack(spacing: 8) {
-                            Text("Threes Pro is \(store.displayPrice)/month. Subscription automatically renews each month unless cancelled at least 24 hours before the renewal date. You can manage or cancel your subscription at any time in your Apple ID settings.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-
-                            HStack(spacing: 16) {
-                                Link("Terms of Use",
-                                     destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
-                                Link("Privacy Policy",
-                                     destination: URL(string: "https://shimondeitel.github.io/threes-site/privacy.html")!)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(Color.qmAccent)
+                        // Restore
+                        Button("Restore Purchases") {
+                            Task { await store.restore() }
                         }
-                        .padding(.horizontal)
-                        .padding(.bottom)
+                        .softButton()
+
+                        // Disclosure
+                        Text("Subscription is \(store.displayPrice)/month. Automatically renews unless cancelled at least 24 hours before the end of the current period. Manage or cancel in your Apple ID settings.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 8)
+
+                        // Links
+                        HStack(spacing: 20) {
+                            Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                            Link("Privacy Policy", destination: URL(string: "https://shimondeitel.github.io/standup-site/privacy.html")!)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Color.qmAccent)
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 40)
                 }
             }
-            .navigationTitle("Threes Pro")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -103,8 +107,11 @@ struct PaywallView: View {
                         .foregroundStyle(Color.qmAccent)
                 }
             }
-            .onChange(of: store.isPro) { _, newVal in
-                if newVal { dismiss() }
+            .onChange(of: store.isPro) { _, isPro in
+                if isPro {
+                    Haptics.success()
+                    dismiss()
+                }
             }
         }
     }

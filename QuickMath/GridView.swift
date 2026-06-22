@@ -1,153 +1,146 @@
 import SwiftUI
 
-/// The primary entry/action screen: shows today's three priority slots.
+/// The primary standup entry screen — three questions, did/doing/blocked.
 struct GridView: View {
     @EnvironmentObject var appModel: AppModel
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
 
-    @FocusState private var focusedSlot: Int?
-
-    private var slots: [TaskSlot] {
-        (appModel.today?.slots ?? []).sorted { $0.order < $1.order }
-    }
+    @State private var didYesterday: String = ""
+    @State private var doingToday: String = ""
+    @State private var blockers: String = ""
+    @State private var saved = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(dateLabel)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text("Your three.")
-                        .font(.title2.weight(.bold))
-                }
-                Spacer()
-                // Day result badge
-                if let today = appModel.today, today.hasAnyTitle {
-                    dayBadge(today: today)
-                }
-            }
-
-            Divider()
-
-            // Three task slots
-            ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
-                SlotRow(
-                    slot: slot,
-                    number: index + 1,
-                    isFocused: focusedSlot == index,
-                    onTitleChange: { newTitle in
-                        appModel.setTitle(newTitle, slot: slot)
-                    },
-                    onToggle: {
-                        appModel.toggleDone(slot)
+        NavigationStack {
+            ZStack {
+                QMBackground()
+                ScrollView {
+                    VStack(spacing: 20) {
+                        dateHeader
+                        questionCard(
+                            icon: "checkmark.circle",
+                            color: Color.qmCorrect,
+                            question: "What did you accomplish?",
+                            placeholder: "Yesterday I finished…",
+                            text: $didYesterday
+                        )
+                        questionCard(
+                            icon: "arrow.right.circle",
+                            color: Color.qmAccent,
+                            question: "What are you doing today?",
+                            placeholder: "Today I'm working on…",
+                            text: $doingToday
+                        )
+                        questionCard(
+                            icon: "exclamationmark.triangle",
+                            color: Color.qmWrong,
+                            question: "Any blockers?",
+                            placeholder: "Nothing blocking / I'm stuck on…",
+                            text: $blockers
+                        )
+                        saveButton
                     }
-                )
-                .focused($focusedSlot, equals: index)
-
-                if index < 2 {
-                    Divider().padding(.leading, 44)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
                 }
             }
-
-            // Dismiss keyboard hint
-            if focusedSlot != nil {
-                HStack {
-                    Spacer()
-                    Button("Done") {
-                        focusedSlot = nil
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.qmAccent)
+            .navigationTitle("Check-In")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(Color.qmAccent)
                 }
             }
+            .onAppear(perform: loadExistingEntry)
+            .onChange(of: saved) { _, newVal in
+                if newVal { dismiss() }
+            }
+        }
+    }
+
+    // MARK: - Date Header
+
+    private var dateHeader: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date(), format: .dateTime.weekday(.wide).month(.wide).day())
+                    .font(.headline)
+                Text("Daily standup")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if appModel.streak.current > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "flame.fill")
+                        .foregroundStyle(Color.qmAccent)
+                    Text("\(appModel.streak.current)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.qmAccent)
+                }
+                .qmPill()
+            }
+        }
+    }
+
+    // MARK: - Question Card
+
+    private func questionCard(
+        icon: String,
+        color: Color,
+        question: String,
+        placeholder: String,
+        text: Binding<String>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(color)
+                Text(question)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
+            TextField(placeholder, text: text, axis: .vertical)
+                .font(.body)
+                .lineLimit(3...6)
+                .padding(12)
+                .background(Color.qmField, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .qmCard()
-        .padding(.horizontal)
     }
 
-    // MARK: - Helpers
+    // MARK: - Save Button
 
-    private var dateLabel: String {
-        let fmt = DateFormatter()
-        fmt.dateStyle = .full
-        fmt.timeStyle = .none
-        return fmt.string(from: Date())
-    }
-
-    @ViewBuilder
-    private func dayBadge(today: DailyThree) -> some View {
-        let wins = today.winCount
-        Group {
-            if today.isPerfect {
-                Label("Won the day!", systemImage: "checkmark.seal.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.qmCorrect)
-            } else if wins > 0 {
-                Text("\(wins) of 3")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Get started")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private var saveButton: some View {
+        Button {
+            guard !doingToday.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            Haptics.success()
+            appModel.saveEntry(
+                didYesterday: didYesterday.trimmingCharacters(in: .whitespacesAndNewlines),
+                doingToday: doingToday.trimmingCharacters(in: .whitespacesAndNewlines),
+                blockers: blockers.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            saved = true
+        } label: {
+            Text(appModel.todayEntry == nil ? "Submit Check-In" : "Update Check-In")
+                .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Color.qmCard2, in: Capsule())
+        .prominentButton()
+        .disabled(doingToday.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .opacity(doingToday.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
     }
-}
 
-// MARK: - SlotRow
+    // MARK: - Load Existing
 
-private struct SlotRow: View {
-    let slot: TaskSlot
-    let number: Int
-    let isFocused: Bool
-    let onTitleChange: (String) -> Void
-    let onToggle: () -> Void
-
-    @State private var localTitle: String = ""
-
-    var body: some View {
-        HStack(spacing: 12) {
-            // Number + check button
-            Button(action: onToggle) {
-                ZStack {
-                    Circle()
-                        .stroke(slot.done ? Color.qmAccent : Color.qmHair, lineWidth: 2)
-                        .frame(width: 32, height: 32)
-                    if slot.done {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color.qmAccent)
-                    } else {
-                        Text("\(number)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(slot.title.isEmpty)
-
-            // Title field
-            TextField("Priority \(number)", text: $localTitle, axis: .vertical)
-                .font(.body)
-                .lineLimit(1...3)
-                .strikethrough(slot.done, color: .secondary)
-                .foregroundStyle(slot.done ? .secondary : .primary)
-                .onAppear { localTitle = slot.title }
-                .onChange(of: localTitle) { _, newVal in
-                    onTitleChange(newVal)
-                }
-                .onChange(of: slot.title) { _, newVal in
-                    if newVal != localTitle { localTitle = newVal }
-                }
+    private func loadExistingEntry() {
+        if let entry = appModel.todayEntry {
+            didYesterday = entry.didYesterday
+            doingToday = entry.doingToday
+            blockers = entry.blockers
         }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
     }
 }

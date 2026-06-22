@@ -6,43 +6,102 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage("quickmath.theme") private var themeRaw = AppTheme.system.rawValue
-
     @State private var showPaywall = false
     @State private var showDeleteConfirm = false
-
-    private var theme: AppTheme {
-        get { AppTheme(rawValue: themeRaw) ?? .system }
-        nonmutating set { themeRaw = newValue.rawValue }
-    }
+    @State private var reminderEnabled = false
+    @State private var promptHour: Int = 9
 
     var body: some View {
         NavigationStack {
             ZStack {
                 QMBackground()
                 List {
-                    // Pro section
-                    Section("Threes Pro") {
+                    // Pro status
+                    Section("Standup Pro") {
                         if store.isPro {
-                            Label("Pro Active", systemImage: "checkmark.seal.fill")
-                                .foregroundStyle(Color.qmAccent)
-                            if let url = URL(string: "https://apps.apple.com/account/subscriptions") {
-                                Link(destination: url) {
-                                    Label("Manage Subscription", systemImage: "arrow.up.right")
-                                }
-                                .foregroundStyle(Color.qmAccent)
+                            HStack {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .foregroundStyle(Color.qmAccent)
+                                Text("Pro Active")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Link("Manage", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.qmAccent)
                             }
                         } else {
                             Button {
                                 showPaywall = true
                             } label: {
-                                Label("Unlock Threes Pro", systemImage: "lock.open.fill")
-                                    .foregroundStyle(Color.qmAccent)
+                                HStack {
+                                    Image(systemName: "lock.open.fill")
+                                        .foregroundStyle(Color.qmAccent)
+                                    Text("Unlock Standup Pro")
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Text("\(store.displayPrice)/mo")
+                                        .font(.subheadline)
+                                        .foregroundStyle(Color.qmAccent)
+                                }
                             }
                             Button {
                                 Task { await store.restore() }
                             } label: {
-                                Label("Restore Purchase", systemImage: "arrow.clockwise")
-                                    .foregroundStyle(.secondary)
+                                Text("Restore Purchases")
+                                    .foregroundStyle(Color.qmAccent)
+                            }
+                        }
+                    }
+
+                    // Reminder (Pro only)
+                    Section("Daily Reminder") {
+                        if !store.isPro {
+                            Button {
+                                showPaywall = true
+                            } label: {
+                                HStack {
+                                    Image(systemName: "lock")
+                                        .foregroundStyle(.secondary)
+                                    Text("Custom Reminder Time")
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text("Pro")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.qmAccent, in: Capsule())
+                                }
+                            }
+                        } else {
+                            Toggle("Enable Daily Reminder", isOn: $reminderEnabled)
+                                .tint(Color.qmAccent)
+                                .onChange(of: reminderEnabled) { _, enabled in
+                                    if enabled {
+                                        Task {
+                                            let granted = await Reminders.requestAuthorization()
+                                            if granted {
+                                                appModel.updateSetting(promptHour: promptHour)
+                                            } else {
+                                                reminderEnabled = false
+                                            }
+                                        }
+                                    } else {
+                                        Reminders.cancel()
+                                    }
+                                }
+
+                            if reminderEnabled {
+                                Stepper("Remind at \(promptHour):00", value: $promptHour, in: 5...22)
+                                    .onChange(of: promptHour) { _, h in
+                                        appModel.updateSetting(promptHour: h)
+                                    }
+
+                                Toggle("Skip Weekends", isOn: Binding(
+                                    get: { appModel.setting.weekendsOff },
+                                    set: { appModel.updateSetting(weekendsOff: $0) }
+                                ))
+                                .tint(Color.qmAccent)
                             }
                         }
                     }
@@ -50,36 +109,27 @@ struct SettingsView: View {
                     // Appearance
                     Section("Appearance") {
                         Picker("Theme", selection: $themeRaw) {
-                            ForEach(AppTheme.allCases) { t in
-                                Text(t.label).tag(t.rawValue)
+                            ForEach(AppTheme.allCases) { theme in
+                                Text(theme.label).tag(theme.rawValue)
                             }
                         }
                         .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
                     }
 
-                    // Legal
+                    // Links
                     Section("About") {
-                        if let url = URL(string: "https://shimondeitel.github.io/threes-site/privacy.html") {
-                            Link(destination: url) {
-                                Label("Privacy Policy", systemImage: "hand.raised")
-                            }
+                        Link("Privacy Policy", destination: URL(string: "https://shimondeitel.github.io/standup-site/privacy.html")!)
                             .foregroundStyle(Color.qmAccent)
-                        }
-                        if let url = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
-                            Link(destination: url) {
-                                Label("Terms of Use", systemImage: "doc.text")
-                            }
+                        Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                             .foregroundStyle(Color.qmAccent)
-                        }
                     }
 
-                    // Danger zone
+                    // Danger
                     Section {
                         Button(role: .destructive) {
                             showDeleteConfirm = true
                         } label: {
-                            Label("Delete All Data", systemImage: "trash")
+                            Text("Delete All Data")
                         }
                     }
                 }
@@ -93,22 +143,24 @@ struct SettingsView: View {
                         .foregroundStyle(Color.qmAccent)
                 }
             }
+            .onAppear {
+                promptHour = appModel.setting.promptHour
+            }
             .sheet(isPresented: $showPaywall) {
                 PaywallView()
                     .environmentObject(store)
             }
             .confirmationDialog(
-                "Delete all data?",
+                "Delete all standup data?",
                 isPresented: $showDeleteConfirm,
                 titleVisibility: .visible
             ) {
                 Button("Delete All", role: .destructive) {
                     appModel.deleteAllData()
-                    dismiss()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This will permanently erase your task history and streaks.")
+                Text("This cannot be undone.")
             }
         }
     }

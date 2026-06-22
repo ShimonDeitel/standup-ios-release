@@ -1,59 +1,49 @@
 import SwiftUI
 
-/// Pro feature: browsable history and win-rate insights.
+/// Pro feature: full searchable standup history, blocker trends, weekly recap.
 struct InsightsView: View {
     @EnvironmentObject var appModel: AppModel
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
 
-    private var pastDays: [DailyThree] {
-        appModel.history.filter { Calendar.current.isDateInToday($0.date) == false }
+    @State private var searchText = ""
+    @State private var selectedTab = 0
+
+    var filteredEntries: [StandupEntry] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return appModel.entries }
+        return appModel.entries.filter {
+            $0.didYesterday.lowercased().contains(q) ||
+            $0.doingToday.lowercased().contains(q) ||
+            $0.blockers.lowercased().contains(q)
+        }
     }
 
     var body: some View {
         NavigationStack {
             ZStack {
                 QMBackground()
-                ScrollView {
-                    VStack(spacing: 20) {
-                        // Summary tiles
-                        HStack(spacing: 12) {
-                            MetricTile(value: "\(appModel.streak.current)", label: "Streak")
-                            MetricTile(value: "\(appModel.streak.best)", label: "Best")
-                            MetricTile(
-                                value: pct(appModel.winRate(days: 7)),
-                                label: "7-day rate"
-                            )
-                        }
-                        .padding(.horizontal)
-
-                        // Win rate bar
-                        WinRateBar(
-                            sevenDay: appModel.winRate(days: 7),
-                            thirtyDay: appModel.winRate(days: 30),
-                            allTime: appModel.winRate(days: 365)
-                        )
-                        .padding(.horizontal)
-
-                        // Past days list
-                        if pastDays.isEmpty {
-                            Text("No history yet — come back tomorrow!")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .padding()
-                        } else {
-                            VStack(spacing: 10) {
-                                ForEach(pastDays, id: \.date) { day in
-                                    HistoryCard(day: day)
-                                }
-                            }
-                            .padding(.horizontal)
-                        }
+                VStack(spacing: 0) {
+                    // Tab picker
+                    Picker("View", selection: $selectedTab) {
+                        Text("History").tag(0)
+                        Text("Recap").tag(1)
+                        Text("Blockers").tag(2)
                     }
-                    .padding(.vertical)
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+
+                    if selectedTab == 0 {
+                        historyTab
+                    } else if selectedTab == 1 {
+                        recapTab
+                    } else {
+                        blockersTab
+                    }
                 }
             }
-            .navigationTitle("History & Insights")
+            .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -64,97 +54,175 @@ struct InsightsView: View {
         }
     }
 
-    private func pct(_ rate: Double) -> String {
-        "\(Int(rate * 100))%"
-    }
-}
+    // MARK: - History Tab
 
-// MARK: - Win Rate Bar
-
-private struct WinRateBar: View {
-    let sevenDay: Double
-    let thirtyDay: Double
-    let allTime: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Win Rate")
-                .font(.headline)
-
-            ForEach([("7 days", sevenDay), ("30 days", thirtyDay), ("All time", allTime)],
-                    id: \.0) { label, rate in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(label)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(Int(rate * 100))%")
-                            .font(.caption.weight(.semibold))
+    private var historyTab: some View {
+        List {
+            if appModel.entries.isEmpty {
+                ContentUnavailableView(
+                    "No Check-Ins Yet",
+                    systemImage: "calendar.badge.plus",
+                    description: Text("Your completed standups will appear here.")
+                )
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(filteredEntries, id: \.id) { entry in
+                    entryRow(entry)
+                }
+                .onDelete { indexSet in
+                    for i in indexSet {
+                        appModel.deleteEntry(filteredEntries[i])
                     }
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.qmCard2)
-                                .frame(height: 8)
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.qmAccent)
-                                .frame(width: geo.size.width * rate, height: 8)
-                        }
-                    }
-                    .frame(height: 8)
                 }
             }
         }
-        .qmCard()
+        .searchable(text: $searchText, prompt: "Search standups")
+        .listStyle(.plain)
     }
-}
 
-// MARK: - History Card
-
-private struct HistoryCard: View {
-    let day: DailyThree
-
-    var body: some View {
+    private func entryRow(_ entry: StandupEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(dateString)
-                    .font(.subheadline.weight(.semibold))
+                Text(entry.date, style: .date)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                if day.isPerfect {
-                    Label("Won", systemImage: "checkmark.seal.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.qmCorrect)
-                } else {
-                    Text("\(day.winCount)/3")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if !entry.blockers.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                        Text("Blocker")
+                            .font(.caption2.weight(.medium))
+                    }
+                    .foregroundStyle(Color.qmWrong)
                 }
             }
+            if !entry.didYesterday.isEmpty {
+                labeledRow("Did", entry.didYesterday)
+            }
+            labeledRow("Doing", entry.doingToday)
+            if !entry.blockers.isEmpty {
+                labeledRow("Blocked", entry.blockers)
+            }
+        }
+        .padding(.vertical, 4)
+    }
 
-            let sorted = day.slots.sorted { $0.order < $1.order }
-            ForEach(sorted, id: \.id) { slot in
-                if !slot.title.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: slot.done ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(slot.done ? Color.qmAccent : Color.qmHair)
+    private func labeledRow(_ label: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.qmAccent)
+                .frame(width: 48, alignment: .leading)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .lineLimit(3)
+        }
+    }
+
+    // MARK: - Recap Tab
+
+    private var recapTab: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                let recap = appModel.weeklyRecap()
+
+                // Streak summary
+                HStack(spacing: 12) {
+                    MetricTile(value: "\(appModel.streak.current)", label: "current streak")
+                    MetricTile(value: "\(appModel.streak.best)", label: "best streak")
+                }
+                .padding(.horizontal, 16)
+
+                // This week's accomplishments
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("This Week — Done")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    if recap.did.isEmpty {
+                        Text("No entries this week yet.")
                             .font(.subheadline)
-                        Text(slot.title)
-                            .font(.subheadline)
-                            .foregroundStyle(slot.done ? .secondary : .primary)
-                            .strikethrough(slot.done, color: .secondary)
-                            .lineLimit(2)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(recap.did.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(Color.qmCorrect)
+                                    .font(.subheadline)
+                                Text(item)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                        }
+                    }
+                }
+                .qmCard()
+                .padding(.horizontal, 16)
+
+                // This week's blockers
+                if !recap.blockers.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("This Week — Blockers")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(recap.blockers.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(Color.qmWrong)
+                                    .font(.subheadline)
+                                Text(item)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                        }
+                    }
+                    .qmCard()
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.vertical, 8)
+            .padding(.bottom, 32)
+        }
+    }
+
+    // MARK: - Blockers Tab
+
+    private var blockersTab: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                let blockerEntries = appModel.entries.filter { !$0.blockers.isEmpty }
+
+                if blockerEntries.isEmpty {
+                    ContentUnavailableView(
+                        "No Blockers Logged",
+                        systemImage: "checkmark.shield",
+                        description: Text("Great — no blockers in your history!")
+                    )
+                } else {
+                    Text("\(blockerEntries.count) entries with blockers")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    ForEach(blockerEntries, id: \.id) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(entry.date, style: .date)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(entry.blockers)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .qmCard(cornerRadius: 14)
                     }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .padding(.bottom, 32)
         }
-        .qmCard()
-    }
-
-    private var dateString: String {
-        let fmt = DateFormatter()
-        fmt.dateStyle = .medium
-        fmt.timeStyle = .none
-        return fmt.string(from: day.date)
     }
 }
